@@ -12,9 +12,6 @@ vars:
     MOD_ID:
         sh: grep -E '^[[:space:]]*mod_id[[:space:]]*=' {{.GRADLE_PROPS_FILE}} | head -n1 | cut -d= -f2- | tr -d '[:space:]'
 
-includes:
-    gradle: https://github.com/syren-dev-tech/commons.git//Taskfile.gradle.yml?ref=main
-
 tasks:
     get-next-version:
         desc: Takes current mod_version in gradle.properties and returns the next value
@@ -70,7 +67,7 @@ tasks:
     build:
         desc: "Build the mod jar for the configured loader (default: neoforge)"
         cmds:
-            - task: gradle:build ARGS="-P{{.LOADER}}=true"
+            - gradle --no-daemon clean build -P{{.LOADER}}=true {{.ARGS}}
             - mkdir -p ./dist/{{.LOADER}}
             - cp build/libs/*.jar ./dist/{{.LOADER}}/
             - echo "Built mod artifacts -> ./dist/{{.LOADER}}/"
@@ -96,7 +93,7 @@ tasks:
                 echo "$LATEST_VERSION"
 
     update-dep:
-        desc: "Update a dependency from local Maven (PROPERTY_NAME and ARTIFACT_ID required)"
+        desc: "Update a dependency from local Maven repository (required: PROPERTY_NAME, ARTIFACT_ID; optional: ARTIFACT_GROUP_ID)"
         silent: true
         vars:
             ARTIFACT_GROUP_ID: "tech.syren-dev"
@@ -123,33 +120,45 @@ tasks:
                   echo "Added {{.PROPERTY_NAME}}={{.LATEST_VERSION}} to {{.GRADLE_PROPS_FILE}}"
                 fi
 
-    sync-latest-beta:
-        desc: Update to the latest beta release version available in local Maven (SLML)
+    sync-library:
+        desc: "Update a library to its latest version from local Maven (required: PROPERTY_NAME, ARTIFACT_ID, LIBRARY_NAME, LOADER; optional: ARTIFACT_GROUP_ID, VERSION_FILTER)"
+        silent: true
+        vars:
+            ARTIFACT_GROUP_ID: "tech.syren-dev"
+            ARTIFACT_GROUP_ID_PATH:
+                sh: printf '%s' "{{.ARTIFACT_GROUP_ID}}" | tr '.' '/'
+            REPO_PATH: "{{.HOME}}/.m2/repository/{{.ARTIFACT_GROUP_ID_PATH}}/{{.ARTIFACT_ID}}"
+        preconditions:
+            - sh: "test -d '{{.REPO_PATH}}'"
+              msg: "Repository path not found: {{.REPO_PATH}}"
+            - sh: "test -f '{{.GRADLE_PROPS_FILE}}'"
+              msg: "gradle.properties file not found"
         cmds:
             - |
-                REPO_PATH="$HOME/.m2/repository/tech/syren-dev/lib/slml_neoforge"
+                # Find latest version matching optional filter (e.g., -beta for beta versions)
+                if [ -n "{{.VERSION_FILTER}}" ]; then
+                  LATEST=$(ls "{{.REPO_PATH}}" 2>/dev/null | grep -- '{{.VERSION_FILTER}}' | sort -V | tail -n 1)
+                else
+                  LATEST=$(ls "{{.REPO_PATH}}" 2>/dev/null | sort -V | tail -n 1)
+                fi
 
-                # Check if the directory exists
-                if [ ! -d "$REPO_PATH" ]; then
-                  echo "Error: Local Maven path $REPO_PATH does not exist."
+                if [ -z "$LATEST" ]; then
+                  echo "Error: No versions found in {{.REPO_PATH}}"
+                  if [ -n "{{.VERSION_FILTER}}" ]; then
+                    echo "  Filtered by: {{.VERSION_FILTER}}"
+                  fi
                   exit 1
                 fi
 
-                # Find the latest beta version
-                LATEST_BETA=$(ls "$REPO_PATH" | grep -- '-beta' | sort -V | tail -n 1)
-
-                if [ -z "$LATEST_BETA" ]; then
-                  echo "Error: No beta versions found in $REPO_PATH"
-                  exit 1
-                fi
-
-                echo "Latest beta version found: $LATEST_BETA"
+                echo "Found {{.LIBRARY_NAME}} ({{.LOADER}}): $LATEST"
 
                 # Update gradle.properties
-                if grep -q '^slml_version=' gradle.properties; then
-                  sed -i.bak 's/^slml_version=.*/slml_version='"$LATEST_BETA"'/' gradle.properties && rm -f gradle.properties.bak
-                  echo "Updated slml_version to $LATEST_BETA in gradle.properties"
+                if grep -q "^{{.PROPERTY_NAME}}=" "{{.GRADLE_PROPS_FILE}}"; then
+                  OLD=$(grep "^{{.PROPERTY_NAME}}=" "{{.GRADLE_PROPS_FILE}}" | cut -d= -f2)
+                  sed -i.bak 's/^{{.PROPERTY_NAME}}=.*/{{.PROPERTY_NAME}}='^"$LATEST"'/' "{{.GRADLE_PROPS_FILE}}" && rm -f "{{.GRADLE_PROPS_FILE}}.bak"
+                  echo "Updated {{.LIBRARY_NAME}} ({{.LOADER}}) from $OLD to $LATEST"
                 else
-                  echo "slml_version=$LATEST_BETA" >> gradle.properties
-                  echo "Added slml_version=$LATEST_BETA to gradle.properties"
+                  echo "{{.PROPERTY_NAME}}=$LATEST" >> "{{.GRADLE_PROPS_FILE}}"
+                  echo "Added {{.LIBRARY_NAME}} ({{.LOADER}}) version $LATEST to {{.GRADLE_PROPS_FILE}}"
                 fi
+
