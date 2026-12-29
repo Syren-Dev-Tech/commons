@@ -1,0 +1,54 @@
+version: "3"
+
+tasks:
+    pack-datapacks:
+        desc: Zip each datapack folder under ./packs for distribution
+        cmds:
+            - mkdir -p dist/packs
+            - rm -f dist/packs/*.zip
+            - |
+                set -euo pipefail
+                shopt -s nullglob
+                for dir in packs/*; do
+                  [ -d "$dir" ] || continue
+                  name=$(basename "$dir")
+                  (cd "$dir" && zip -rq "../../dist/packs/${name}.zip" .)
+                  echo "Packed $name -> dist/packs/${name}.zip"
+                done
+
+    unpack-datapacks:
+        desc: Extract all datapack zips from ./dist/packs to ./packs
+        cmds:
+            - |
+                set -euo pipefail
+                mkdir -p packs
+                for zip in dist/packs/*.zip; do
+                  [ -f "$zip" ] || continue
+                  name=$(basename "$zip" .zip)
+                  mkdir -p "packs/${name}"
+                  unzip -qo "$zip" -d "packs/${name}"
+                  echo "Unpacked ${name} from $zip"
+                done
+
+    validate-datapacks:
+        desc: Validate datapack structure (checks for pack.mcmeta)
+        cmds:
+            - |
+                set -euo pipefail
+                shopt -s nullglob
+                failed=0
+                for dir in packs/*; do
+                  [ -d "$dir" ] || continue
+                  if [ ! -f "$dir/pack.mcmeta" ]; then
+                    echo "✗ Missing pack.mcmeta in $dir"
+                    failed=$((failed + 1))
+                  else
+                    echo "✓ Valid datapack: $(basename "$dir")"
+                  fi
+                done
+                [ $failed -eq 0 ] || exit 1
+
+    clean-packs:
+        desc: Remove all packed datapacks from dist/packs
+        cmds:
+            - rm -rf dist/packs/*.zip

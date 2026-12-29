@@ -1,0 +1,71 @@
+version: "3"
+
+tasks:
+    stop-daemon:
+        desc: Stop all running Gradle daemons
+        cmds:
+            - gradle --stop
+
+    clean:
+        desc: Run Gradle clean in the project
+        cmds:
+            - gradle clean
+
+    clear-build-cache:
+        desc: Delete Gradle local build-cache
+        cmds:
+            - rm -rf ~/.gradle/caches/build-cache-*
+
+    clear-transforms:
+        desc: Delete Gradle transform caches
+        cmds:
+            - rm -rf ~/.gradle/caches/transforms-*
+
+    clear-all-caches:
+        desc: Nuclear option - delete entire Gradle caches directory
+        deps:
+            - stop-daemon
+        cmds:
+            - rm -rf ~/.gradle/caches
+        status:
+            - test ! -d ~/.gradle/caches
+
+    refresh-deps:
+        desc: Force refresh Gradle dependencies without running full build
+        cmds:
+            - gradle dependencies --refresh-dependencies
+
+    build:
+        desc: Clean and build the project (no daemon)
+        cmds:
+            - gradle --no-daemon clean build {{.ARGS}}
+
+    build-daemon:
+        desc: Build the project with Gradle daemon enabled
+        cmds:
+            - gradle clean build {{.ARGS}}
+
+    test:
+        desc: Run all tests in the project
+        cmds:
+            - gradle test {{.ARGS}}
+
+    check:
+        desc: Run all checks (tests, linting, style verification)
+        cmds:
+            - gradle check {{.ARGS}}
+
+    assemble:
+        desc: Assemble the project (compile without running tests)
+        cmds:
+            - gradle assemble {{.ARGS}}
+
+    publish:
+        desc: Publish artifacts to configured repositories
+        cmds:
+            - gradle publish {{.ARGS}}
+
+    run:
+        desc: Run the application (if applicable)
+        cmds:
+            - gradle run {{.ARGS}}
