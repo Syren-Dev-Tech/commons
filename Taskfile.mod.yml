@@ -84,6 +84,7 @@ tasks:
             TAG: v{{.MOD_VERSION}}
         cmds:
             - git tag -d "{{.TAG}}"
+            - git push origin --delete "{{.TAG}}"
             - echo "Deleted git tag {{.TAG}}"
 
     build:
