@@ -13,7 +13,7 @@ vars:
         sh: grep -E '^[[:space:]]*mod_id[[:space:]]*=' {{.GRADLE_PROPS_FILE}} | head -n1 | cut -d= -f2- | tr -d '[:space:]'
 
 tasks:
-    get-next-version:
+    version:next:
         desc: Takes current mod_version in gradle.properties and returns the next value
         silent: true
         internal: true
@@ -30,68 +30,7 @@ tasks:
                 esac
                 echo "$major.$minor.$patch"
 
-    bump-version:
-        desc: "Bump the mod_version in gradle.properties (TYPE: patch, minor, or major)"
-        vars:
-            TYPE: "patch"
-            NEXT_VERSION:
-                sh: task get-next-version TYPE={{.TYPE}}
-        cmds:
-            - sed -i "s/^mod_version=.*/mod_version={{.NEXT_VERSION}}/" {{.GRADLE_PROPS_FILE}}
-            - echo "Bumped mod_version from {{.MOD_VERSION}} to {{.NEXT_VERSION}}"
-
-    release:
-        desc: Create a git tag for the current mod version
-        vars:
-            TAG: v{{.MOD_VERSION}}
-        preconditions:
-            - sh: "! git rev-parse '{{.TAG}}' >/dev/null 2>&1"
-              msg: "Tag {{.TAG}} already exists"
-        cmds:
-            - git tag "{{.TAG}}"
-            - echo "Created git tag {{.TAG}}"
-
-    publish:tag:
-        desc: Push git tag to remote repository
-        vars:
-            TAG: v{{.MOD_VERSION}}
-        preconditions:
-            - sh: "git rev-parse '{{.TAG}}' >/dev/null 2>&1"
-              msg: "Tag {{.TAG}} does not exist locally. Run 'task release' first."
-        status:
-            - git ls-remote --tags origin "refs/tags/{{.TAG}}" | grep -q "refs/tags/{{.TAG}}$"
-        cmds:
-            - git push origin "{{.TAG}}"
-            - echo "Pushed git tag {{.TAG}} to origin"
-
-    build:
-        desc: "Build the mod jar for the configured loader (default: neoforge)"
-        cmds:
-            - gradle --no-daemon clean build -P{{.LOADER}}=true {{.ARGS}}
-            - mkdir -p ./dist/{{.LOADER}}
-            - cp build/libs/*.jar ./dist/{{.LOADER}}/
-            - echo "Built mod artifacts -> ./dist/{{.LOADER}}/"
-
-    publish:build:
-        desc: Publish build artifacts to Maven local repository
-        deps: [build]
-        cmds:
-            - gradle --no-daemon publishToMavenLocal
-            - echo "Published artifacts to Maven local"
-
-    publish:github:
-        desc: Build and publish artifacts to GitHub Packages
-        dotenv: [".env"]
-        preconditions:
-            - sh: '[ -n "$GITHUB_ACTOR" ] || [ -n "$ORG_GRADLE_PROJECT_gprUser" ]'
-              msg: "Set GITHUB_ACTOR or ORG_GRADLE_PROJECT_gprUser"
-            - sh: '[ -n "$GITHUB_TOKEN" ] || [ -n "$ORG_GRADLE_PROJECT_gprKey" ]'
-              msg: "Set GITHUB_TOKEN or ORG_GRADLE_PROJECT_gprKey"
-        cmds:
-            - task: build
-            - gradle --no-daemon publish -P{{.LOADER}}=true
-
-    get-latest-version:
+    version:latest:
         desc: "Get the latest version from a Maven repository path (internal)"
         silent: true
         internal: true
@@ -104,72 +43,72 @@ tasks:
                 fi
                 echo "$LATEST_VERSION"
 
-    update-dep:
-        desc: "Update a dependency from local Maven repository (required: PROPERTY_NAME, ARTIFACT_ID; optional: ARTIFACT_GROUP_ID)"
+    version:bump:
+        desc: "Bump the mod_version in gradle.properties (TYPE: patch, minor, or major)"
         silent: true
         vars:
-            ARTIFACT_GROUP_ID: "tech.syren-dev"
-            ARTIFACT_GROUP_ID_PATH:
-                sh: printf '%s' "{{.ARTIFACT_GROUP_ID}}" | tr '.' '/'
-            REPO_PATH: "{{.HOME}}/.m2/repository/{{.ARTIFACT_GROUP_ID_PATH}}/{{.ARTIFACT_ID}}"
-            LATEST_VERSION:
-                sh: task get-latest-version REPO_PATH={{.REPO_PATH}}
-        preconditions:
-            - sh: "test -d '{{.REPO_PATH}}'"
-              msg: "Repository path not found: {{.REPO_PATH}}"
-            - sh: "test -f '{{.GRADLE_PROPS_FILE}}'"
-              msg: "gradle.properties file not found"
+            TYPE: "patch"
+            NEXT_VERSION:
+                sh: task get-next-version TYPE={{.TYPE}}
         cmds:
-            - |
-                # Update or append the property in gradle.properties
-                if grep -q "^{{.PROPERTY_NAME}}=" "{{.GRADLE_PROPS_FILE}}"; then
-                  # If key exists, replace it (handles macOS and Linux compatibility via sed)
-                  sed -i.bak 's/^{{.PROPERTY_NAME}}=.*/{{.PROPERTY_NAME}}='"{{.LATEST_VERSION}}"'/' "{{.GRADLE_PROPS_FILE}}" && rm -f "{{.GRADLE_PROPS_FILE}}.bak"
-                  echo "Updated {{.PROPERTY_NAME}} to {{.LATEST_VERSION}} in {{.GRADLE_PROPS_FILE}}"
-                else
-                  # If key does not exist, append it
-                  echo "{{.PROPERTY_NAME}}={{.LATEST_VERSION}}" >> "{{.GRADLE_PROPS_FILE}}"
-                  echo "Added {{.PROPERTY_NAME}}={{.LATEST_VERSION}} to {{.GRADLE_PROPS_FILE}}"
-                fi
+            - sed -i "s/^mod_version=.*/mod_version={{.NEXT_VERSION}}/" {{.GRADLE_PROPS_FILE}}
+            - echo "Bumped mod_version from {{.MOD_VERSION}} to {{.NEXT_VERSION}}"
 
-    sync-library:
-        desc: "Update a library to its latest version from local Maven (required: PROPERTY_NAME, ARTIFACT_ID, LIBRARY_NAME, LOADER; optional: ARTIFACT_GROUP_ID, VERSION_FILTER)"
-        silent: true
+    tag:create:
+        desc: Create a git tag for the current mod version
         vars:
-            ARTIFACT_GROUP_ID: "tech.syren-dev"
-            ARTIFACT_GROUP_ID_PATH:
-                sh: printf '%s' "{{.ARTIFACT_GROUP_ID}}" | tr '.' '/'
-            REPO_PATH: "{{.HOME}}/.m2/repository/{{.ARTIFACT_GROUP_ID_PATH}}/{{.ARTIFACT_ID}}"
+            TAG: v{{.MOD_VERSION}}
         preconditions:
-            - sh: "test -d '{{.REPO_PATH}}'"
-              msg: "Repository path not found: {{.REPO_PATH}}"
-            - sh: "test -f '{{.GRADLE_PROPS_FILE}}'"
-              msg: "gradle.properties file not found"
+            - sh: "! git rev-parse '{{.TAG}}' >/dev/null 2>&1"
+              msg: "Tag {{.TAG}} already exists"
         cmds:
-            - |
-                # Find latest version matching optional filter (e.g., -beta for beta versions)
-                if [ -n "{{.VERSION_FILTER}}" ]; then
-                  LATEST=$(ls "{{.REPO_PATH}}" 2>/dev/null | grep -- '{{.VERSION_FILTER}}' | sort -V | tail -n 1)
-                else
-                  LATEST=$(ls "{{.REPO_PATH}}" 2>/dev/null | sort -V | tail -n 1)
-                fi
+            - git tag "{{.TAG}}"
+            - echo "Created git tag {{.TAG}}"
 
-                if [ -z "$LATEST" ]; then
-                  echo "Error: No versions found in {{.REPO_PATH}}"
-                  if [ -n "{{.VERSION_FILTER}}" ]; then
-                    echo "  Filtered by: {{.VERSION_FILTER}}"
-                  fi
-                  exit 1
-                fi
+    tag:push:
+        desc: Push git tag to remote repository
+        vars:
+            TAG: v{{.MOD_VERSION}}
+        preconditions:
+            - sh: "git rev-parse '{{.TAG}}' >/dev/null 2>&1"
+              msg: "Tag {{.TAG}} does not exist locally. Run 'task release' first."
+        status:
+            - git ls-remote --tags origin "refs/tags/{{.TAG}}" | grep -q "refs/tags/{{.TAG}}$"
+        cmds:
+            - git push origin "{{.TAG}}"
+            - echo "Pushed git tag {{.TAG}} to origin"
 
-                echo "Found {{.LIBRARY_NAME}} ({{.LOADER}}): $LATEST"
+    tag:delete:
+        desc: Delete the git tag for the current mod version
+        vars:
+            TAG: v{{.MOD_VERSION}}
+        cmds:
+            - git tag -d "{{.TAG}}"
+            - echo "Deleted git tag {{.TAG}}"
 
-                # Update gradle.properties
-                if grep -q "^{{.PROPERTY_NAME}}=" "{{.GRADLE_PROPS_FILE}}"; then
-                  OLD=$(grep "^{{.PROPERTY_NAME}}=" "{{.GRADLE_PROPS_FILE}}" | cut -d= -f2)
-                  sed -i.bak 's/^{{.PROPERTY_NAME}}=.*/{{.PROPERTY_NAME}}='^"$LATEST"'/' "{{.GRADLE_PROPS_FILE}}" && rm -f "{{.GRADLE_PROPS_FILE}}.bak"
-                  echo "Updated {{.LIBRARY_NAME}} ({{.LOADER}}) from $OLD to $LATEST"
-                else
-                  echo "{{.PROPERTY_NAME}}=$LATEST" >> "{{.GRADLE_PROPS_FILE}}"
-                  echo "Added {{.LIBRARY_NAME}} ({{.LOADER}}) version $LATEST to {{.GRADLE_PROPS_FILE}}"
-                fi
+    build:
+        desc: "Build the mod jar for the configured loader (default: neoforge)"
+        cmds:
+            - gradle --no-daemon clean build -P{{.LOADER}}=true {{.ARGS}}
+            - mkdir -p ./dist/{{.LOADER}}
+            - cp build/libs/*.jar ./dist/{{.LOADER}}/
+            - echo "Built mod artifacts -> ./dist/{{.LOADER}}/"
+
+    build:local:
+        desc: Publish build artifacts to Maven local repository
+        deps: [build]
+        cmds:
+            - gradle --no-daemon publishToMavenLocal
+            - echo "Published artifacts to Maven local"
+
+    build:github:
+        desc: Build and publish artifacts to GitHub Packages
+        dotenv: [".env"]
+        preconditions:
+            - sh: '[ -n "$GITHUB_ACTOR" ] || [ -n "$ORG_GRADLE_PROJECT_gprUser" ]'
+              msg: "Set GITHUB_ACTOR or ORG_GRADLE_PROJECT_gprUser"
+            - sh: '[ -n "$GITHUB_TOKEN" ] || [ -n "$ORG_GRADLE_PROJECT_gprKey" ]'
+              msg: "Set GITHUB_TOKEN or ORG_GRADLE_PROJECT_gprKey"
+        cmds:
+            - task: build
+            - gradle --no-daemon publish -P{{.LOADER}}=true

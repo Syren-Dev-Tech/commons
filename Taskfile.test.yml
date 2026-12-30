@@ -1,12 +1,12 @@
 version: "3"
 
 tasks:
-    test:verbose:
+    verbose:
         desc: Run all tests with verbose output
         cmds:
             - gradle test --info
 
-    test:report:
+    report:
         desc: Run tests and generate HTML report (see build/reports/tests/test/index.html)
         cmds:
             - gradle test --info
@@ -20,7 +20,7 @@ tasks:
                   echo "Open the report manually in your browser"
                 fi
 
-    test:watch:
+    watch:
         desc: Run tests in watch mode (re-runs on file changes)
         cmds:
             - |+

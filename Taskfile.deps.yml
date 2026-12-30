@@ -1,0 +1,84 @@
+version: "3"
+
+vars:
+    GRADLE_PROPS_FILE: "gradle.properties"
+    LOADER: neoforge
+    MOD_GROUP_ID:
+        sh: grep -E '^[[:space:]]*mod_group_id[[:space:]]*=' {{.GRADLE_PROPS_FILE}} | head -n1 | cut -d= -f2- | tr -d '[:space:]'
+    MOD_GROUP_ID_PATH:
+        sh: printf '%s' "{{.MOD_GROUP_ID}}" | tr '.' '/'
+    MOD_VERSION:
+        sh: grep -E '^[[:space:]]*mod_version[[:space:]]*=' {{.GRADLE_PROPS_FILE}} | head -n1 | cut -d= -f2- | tr -d '[:space:]'
+    MOD_ID:
+        sh: grep -E '^[[:space:]]*mod_id[[:space:]]*=' {{.GRADLE_PROPS_FILE}} | head -n1 | cut -d= -f2- | tr -d '[:space:]'
+
+tasks:
+    update-dep:
+        desc: "Update a dependency from local Maven repository (required: PROPERTY_NAME, ARTIFACT_ID; optional: ARTIFACT_GROUP_ID)"
+        silent: true
+        vars:
+            ARTIFACT_GROUP_ID: "tech.syren-dev"
+            ARTIFACT_GROUP_ID_PATH:
+                sh: printf '%s' "{{.ARTIFACT_GROUP_ID}}" | tr '.' '/'
+            REPO_PATH: "{{.HOME}}/.m2/repository/{{.ARTIFACT_GROUP_ID_PATH}}/{{.ARTIFACT_ID}}"
+            LATEST_VERSION:
+                sh: task get-latest-version REPO_PATH={{.REPO_PATH}}
+        preconditions:
+            - sh: "test -d '{{.REPO_PATH}}'"
+              msg: "Repository path not found: {{.REPO_PATH}}"
+            - sh: "test -f '{{.GRADLE_PROPS_FILE}}'"
+              msg: "gradle.properties file not found"
+        cmds:
+            - |
+                # Update or append the property in gradle.properties
+                if grep -q "^{{.PROPERTY_NAME}}=" "{{.GRADLE_PROPS_FILE}}"; then
+                  # If key exists, replace it (handles macOS and Linux compatibility via sed)
+                  sed -i.bak 's/^{{.PROPERTY_NAME}}=.*/{{.PROPERTY_NAME}}='"{{.LATEST_VERSION}}"'/' "{{.GRADLE_PROPS_FILE}}" && rm -f "{{.GRADLE_PROPS_FILE}}.bak"
+                  echo "Updated {{.PROPERTY_NAME}} to {{.LATEST_VERSION}} in {{.GRADLE_PROPS_FILE}}"
+                else
+                  # If key does not exist, append it
+                  echo "{{.PROPERTY_NAME}}={{.LATEST_VERSION}}" >> "{{.GRADLE_PROPS_FILE}}"
+                  echo "Added {{.PROPERTY_NAME}}={{.LATEST_VERSION}} to {{.GRADLE_PROPS_FILE}}"
+                fi
+
+    sync-library:
+        desc: "Update a library to its latest version from local Maven (required: PROPERTY_NAME, ARTIFACT_ID, LIBRARY_NAME, LOADER; optional: ARTIFACT_GROUP_ID, VERSION_FILTER)"
+        silent: true
+        vars:
+            ARTIFACT_GROUP_ID: "tech.syren-dev"
+            ARTIFACT_GROUP_ID_PATH:
+                sh: printf '%s' "{{.ARTIFACT_GROUP_ID}}" | tr '.' '/'
+            REPO_PATH: "{{.HOME}}/.m2/repository/{{.ARTIFACT_GROUP_ID_PATH}}/{{.ARTIFACT_ID}}"
+        preconditions:
+            - sh: "test -d '{{.REPO_PATH}}'"
+              msg: "Repository path not found: {{.REPO_PATH}}"
+            - sh: "test -f '{{.GRADLE_PROPS_FILE}}'"
+              msg: "gradle.properties file not found"
+        cmds:
+            - |
+                # Find latest version matching optional filter (e.g., -beta for beta versions)
+                if [ -n "{{.VERSION_FILTER}}" ]; then
+                  LATEST=$(ls "{{.REPO_PATH}}" 2>/dev/null | grep -- '{{.VERSION_FILTER}}' | sort -V | tail -n 1)
+                else
+                  LATEST=$(ls "{{.REPO_PATH}}" 2>/dev/null | sort -V | tail -n 1)
+                fi
+
+                if [ -z "$LATEST" ]; then
+                  echo "Error: No versions found in {{.REPO_PATH}}"
+                  if [ -n "{{.VERSION_FILTER}}" ]; then
+                    echo "  Filtered by: {{.VERSION_FILTER}}"
+                  fi
+                  exit 1
+                fi
+
+                echo "Found {{.LIBRARY_NAME}} ({{.LOADER}}): $LATEST"
+
+                # Update gradle.properties
+                if grep -q "^{{.PROPERTY_NAME}}=" "{{.GRADLE_PROPS_FILE}}"; then
+                  OLD=$(grep "^{{.PROPERTY_NAME}}=" "{{.GRADLE_PROPS_FILE}}" | cut -d= -f2)
+                  sed -i.bak 's/^{{.PROPERTY_NAME}}=.*/{{.PROPERTY_NAME}}='^"$LATEST"'/' "{{.GRADLE_PROPS_FILE}}" && rm -f "{{.GRADLE_PROPS_FILE}}.bak"
+                  echo "Updated {{.LIBRARY_NAME}} ({{.LOADER}}) from $OLD to $LATEST"
+                else
+                  echo "{{.PROPERTY_NAME}}=$LATEST" >> "{{.GRADLE_PROPS_FILE}}"
+                  echo "Added {{.LIBRARY_NAME}} ({{.LOADER}}) version $LATEST to {{.GRADLE_PROPS_FILE}}"
+                fi

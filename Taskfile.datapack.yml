@@ -1,7 +1,7 @@
 version: "3"
 
 tasks:
-    pack-datapacks:
+    pack:
         desc: Zip each datapack folder under ./packs for distribution
         cmds:
             - mkdir -p dist/packs
@@ -16,7 +16,7 @@ tasks:
                   echo "Packed $name -> dist/packs/${name}.zip"
                 done
 
-    unpack-datapacks:
+    unpack:
         desc: Extract all datapack zips from ./dist/packs to ./packs
         cmds:
             - |
@@ -30,7 +30,7 @@ tasks:
                   echo "Unpacked ${name} from $zip"
                 done
 
-    validate-datapacks:
+    validate:
         desc: Validate datapack structure (checks for pack.mcmeta)
         cmds:
             - |
@@ -48,7 +48,7 @@ tasks:
                 done
                 [ $failed -eq 0 ] || exit 1
 
-    clean-packs:
+    clean:
         desc: Remove all packed datapacks from dist/packs
         cmds:
             - rm -rf dist/packs/*.zip
