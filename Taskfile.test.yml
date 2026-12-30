@@ -1,0 +1,33 @@
+version: "3"
+
+tasks:
+    test:verbose:
+        desc: Run all tests with verbose output
+        cmds:
+            - gradle test --info
+
+    test:report:
+        desc: Run tests and generate HTML report (see build/reports/tests/test/index.html)
+        cmds:
+            - gradle test --info
+            - |+
+                echo "\nTest Report generated at: build/reports/tests/test/index.html"
+                if command -v open &> /dev/null; then
+                  open build/reports/tests/test/index.html
+                elif command -v xdg-open &> /dev/null; then
+                  xdg-open build/reports/tests/test/index.html
+                else
+                  echo "Open the report manually in your browser"
+                fi
+
+    test:watch:
+        desc: Run tests in watch mode (re-runs on file changes)
+        cmds:
+            - |+
+                while true; do
+                  clear
+                  echo "Running tests..."
+                  gradle test --info 2>&1 | tail -20
+                  echo "\nWatching for changes (Ctrl+C to stop)..."
+                  sleep 5
+                done

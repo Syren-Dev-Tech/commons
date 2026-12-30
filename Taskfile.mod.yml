@@ -79,6 +79,18 @@ tasks:
             - gradle --no-daemon publishToMavenLocal
             - echo "Published artifacts to Maven local"
 
+    publish:github:
+        desc: Build and publish artifacts to GitHub Packages
+        dotenv: [".env"]
+        preconditions:
+            - sh: '[ -n "$GITHUB_ACTOR" ] || [ -n "$ORG_GRADLE_PROJECT_gprUser" ]'
+              msg: "Set GITHUB_ACTOR or ORG_GRADLE_PROJECT_gprUser"
+            - sh: '[ -n "$GITHUB_TOKEN" ] || [ -n "$ORG_GRADLE_PROJECT_gprKey" ]'
+              msg: "Set GITHUB_TOKEN or ORG_GRADLE_PROJECT_gprKey"
+        cmds:
+            - task: build
+            - gradle --no-daemon publish -P{{.LOADER}}=true
+
     get-latest-version:
         desc: "Get the latest version from a Maven repository path (internal)"
         silent: true
@@ -161,4 +173,3 @@ tasks:
                   echo "{{.PROPERTY_NAME}}=$LATEST" >> "{{.GRADLE_PROPS_FILE}}"
                   echo "Added {{.LIBRARY_NAME}} ({{.LOADER}}) version $LATEST to {{.GRADLE_PROPS_FILE}}"
                 fi
-
